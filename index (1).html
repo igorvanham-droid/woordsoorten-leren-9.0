@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="nl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Woordsoorten Oefenen</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Nunito', 'sans-serif'],
+            },
+          },
+        },
+      }
+    </script>
+    <script type="importmap">
+{
+  "imports": {
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "react-dom/client": "https://aistudiocdn.com/react-dom@^19.2.0/client",
+    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.26.0",
+    "react/": "https://esm.sh/react@^19.2.3/",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/"
+  }
+}
+</script>
+    <style>
+      @keyframes fall {
+          0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+          100% { transform: translateY(120vh) rotate(720deg); opacity: 0; }
+      }
+      @keyframes grow {
+          from { transform: scaleY(0); }
+          to { transform: scaleY(1); }
+      }
+      .flower-container {
+          position: absolute;
+          bottom: -10px;
+          width: 80px;
+          height: 160px;
+          transform-origin: bottom;
+          animation: grow 2s cubic-bezier(0.68, -0.55, 0.27, 1.55) forwards;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import React, { useState, useEffect, useCallback, useMemo } from 'react';
+      import ReactDOM from 'react-dom/client';
+      import { GoogleGenAI, Type } from "@google/genai";
+
+      // --- Types & Constants ---
+      const WordType = {
+        LIDWOORD: 'Lidwoord',
+        BIJVOEGLIJK_NAAMWOORD: 'Bijvoeglijk naamwoord',
+        ZELFSTANDIG_NAAMWOORD: 'Zelfstandig naamwoord',
+        WERKWOORD: 'Werkwoord',
+        VOORZETSEL: 'Voorzetsel',
+      };
+
+      const WORD_TYPE_CONFIG = {
+        [WordType.LIDWOORD]: {
+          color: 'text-yellow-800',
+          bgColor: 'bg-yellow-200',
+          borderColor: 'border-yellow-500',
+          abbreviation: 'LW',
+        },
+        [WordType.BIJVOEGLIJK_NAAMWOORD]: {
+          color: 'text-blue-800',
+          bgColor: 'bg-blue-200',
+          borderColor: 'border-blue-500',
+          abbreviation: 'BN',
+        },
+        [WordType.ZELFSTANDIG_NAAMWOORD]: {
+          color: 'text-green-800',
+          bgColor: 'bg-green-200',
+          borderColor: 'border-green-500',
+          abbreviation: 'ZN',
+        },
+        [WordType.WERKWOORD]: {
+          color: 'text-red-800',
+          bgColor: 'bg-red-200',
+          borderColor: 'border-red-500',
+          abbreviation: 'WW',
+        },
+        [WordType.VOORZETSEL]: {
+          color: 'text-purple-800',
+          bgColor: 'bg-purple-200',
+          borderColor: 'border-purple-500',
+          abbreviation: 'VZ',
+        },
+      };
+
+      const GEMINI_SYSTEM_PROMPT = `
+      Je bent een behulpzame assistent die is ontworpen om eenvoudige Nederlandse zinnen te genereren voor kinderen die woordsoorten leren.
+      Je taak is om een zin te maken die ALLEEN de volgende woordsoorten bevat:
+      - Lidwoord
+      - Bijvoeglijk naamwoord
+      - Zelfstandig naamwoord
+      - Werkwoord
+      - Voorzetsel
+
+      De zin moet grammaticaal correct en gemakkelijk te begrijpen zijn voor een kind van 8-10 jaar.
+      Genereer een JSON-object dat een array van woorden bevat. Elk object in de array moet het woord en het correcte type hebben.
+      De toegestane types zijn exact: "Lidwoord", "Bijvoeglijk naamwoord", "Zelfstandig naamwoord", "Werkwoord", "Voorzetsel".
+      Gebruik GEEN andere woordsoorten. De zin moet minstens 5 woorden lang zijn.
+      `;
+
+      // --- AI Service ---
+      const generateSentence = async () => {
+        const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+        const responseSchema = {
+          type: Type.OBJECT,
+          properties: {
+            words: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  word: { type: Type.STRING },
+                  type: { 
+                    type: Type.STRING, 
+                    enum: Object.values(WordType) 
+                  },
+                },
+                required: ['word', 'type'],
+              },
+            },
+          },
+          required: ['words'],
+        };
+
+        const response = await ai.models.generateContent({
+          model: "gemini-3-flash-preview",
+          contents: "Genereer een nieuwe Nederlandse zin voor kinderen met verschillende woordsoorten.",
+          config: {
+            systemInstruction: GEMINI_SYSTEM_PROMPT,
+            responseMimeType: "application/json",
+            responseSchema: responseSchema,
+          },
+        });
+
+        return JSON.parse(response.text);
+      };
+
+      // --- Components ---
+
+      const Flower = ({ style, color }) => (
+        <div className="flower-container" style={style}>
+          <svg viewBox="0 0 100 200" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-lg">
+            <path d="M 50 200 L 50 50" stroke="#4ade80" strokeWidth="5" />
+            <path d="M 50 140 C 30 130, 30 100, 50 90" fill="#4ade80" />
+            <path d="M 50 120 C 70 110, 70 80, 50 70" fill="#4ade80" />
+            <g transform="translate(50, 50) scale(1.2)">
+              {[0, 60, 120, 180, 240, 300].map(deg => (
+                <circle key={deg} cx="0" cy="-20" r="10" fill={color} transform={`rotate(${deg})`}/>
+              ))}
+            </g>
+            <circle cx="50" cy="50" r="10" fill="#fde047" stroke="white" strokeWidth="1" />
+          </svg>
+        </div>
+      );
+
+      const Confetti = () => {
+        const pieces = useMemo(() => {
+          const arr = [];
+          const colors = ['#fde047', '#86efac', '#fca5a5', '#93c5fd', '#c4b5fd'];
+          for (let i = 0; i < 100; i++) {
+            arr.push({
+              id: i,
+              left: `${Math.random() * 100}vw`,
+              delay: `${Math.random() * 2}s`,
+              duration: `${Math.random() * 2 + 3}s`,
+              color: colors[Math.floor(Math.random() * colors.length)],
+              size: `${Math.random() * 10 + 5}px`
+            });
+          }
+          return arr;
+        }, []);
+
+        return (
+          <div className="fixed inset-0 overflow-hidden pointer-events-none z-50">
+            {pieces.map(p => (
+              <div key={p.id} className="absolute" style={{
+                left: p.left,
+                top: '-5vh',
+                width: p.size,
+                height: p.size,
+                backgroundColor: p.color,
+                animation: `fall ${p.duration} ${p.delay} linear forwards`
+              }} />
+            ))}
+          </div>
+        );
+      };
+
+      const Word = ({ wordData, userSelection, onClick, result, disabled, hintAbbreviation }) => {
+        let baseClasses = "p-2 rounded-lg transition-all duration-200 border-2 min-w-[5rem] text-center ";
+        let wordClasses = "font-semibold text-lg ";
+        let typeAbbreviation = null;
+
+        if (disabled) {
+          baseClasses += "cursor-not-allowed ";
+        } else {
+          baseClasses += "cursor-pointer ";
+        }
+
+        if (userSelection) {
+          const config = WORD_TYPE_CONFIG[userSelection];
+          baseClasses += config.bgColor + " ";
+          if (result === 'correct') {
+            baseClasses += "border-green-500 ";
+          } else if (result === 'incorrect') {
+            baseClasses += "border-red-500 ";
+          } else {
+            baseClasses += config.borderColor + " ";
+          }
+          wordClasses += config.color + " ";
+          typeAbbreviation = config.abbreviation;
+        } else {
+          baseClasses += "bg-gray-100 border-gray-300 ";
+          if(!disabled) baseClasses += "hover:bg-gray-200 ";
+        }
+
+        return (
+          <div className="flex flex-col items-center min-h-[6rem]">
+            <div className={baseClasses} onClick={!disabled ? onClick : undefined}>
+              <span className={wordClasses}>{wordData.word}</span>
+              {typeAbbreviation && (
+                <div className="text-xs font-bold mt-1 opacity-90">{typeAbbreviation}</div>
+              )}
+            </div>
+            {hintAbbreviation && (
+              <div className="mt-1 text-sm font-bold text-gray-700">
+                Juist: <span className="text-blue-600">{hintAbbreviation}</span>
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      const LegendItem = ({ type, config, onClick, disabled, isSelected }) => (
+        <button 
+          onClick={onClick} 
+          disabled={disabled} 
+          className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 font-semibold transition-all ${config.color} ${config.bgColor} ${config.borderColor} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:scale-105'} ${isSelected ? 'ring-4 ring-blue-400 ring-offset-2' : ''}`}
+        >
+          <span className="font-bold">{config.abbreviation}</span>
+          <span>{type}</span>
+        </button>
+      );
+
+      // --- Main App ---
+      const GameState = { LOADING: 0, PLAYING: 1, CHECKED: 2, COMPLETED: 3, ERROR: 4 };
+
+      const App = () => {
+        const [sentenceData, setSentenceData] = useState(null);
+        const [userSelections, setUserSelections] = useState({});
+        const [selectedWordType, setSelectedWordType] = useState(null);
+        const [gameState, setGameState] = useState(GameState.LOADING);
+        const [error, setError] = useState(null);
+        const [mistakeCount, setMistakeCount] = useState(new Map());
+        const [lockedWords, setLockedWords] = useState(new Set());
+        const [flowers, setFlowers] = useState([]);
+
+        const fetchSentence = useCallback(async () => {
+          setGameState(GameState.LOADING);
+          setSentenceData(null);
+          setUserSelections({});
+          setSelectedWordType(null);
+          setMistakeCount(new Map());
+          setLockedWords(new Set());
+          try {
+            const data = await generateSentence();
+            setSentenceData(data);
+            setGameState(GameState.PLAYING);
+          } catch (err) {
+            setError(err.message);
+            setGameState(GameState.ERROR);
+          }
+        }, []);
+
+        useEffect(() => { fetchSentence(); }, [fetchSentence]);
+
+        useEffect(() => {
+          if (gameState === GameState.COMPLETED) {
+            const colors = ['#f87171', '#fb923c', '#facc15', '#a78bfa', '#60a5fa'];
+            setFlowers(prev => [...prev, {
+              id: Date.now(),
+              color: colors[Math.floor(Math.random() * colors.length)],
+              style: { left: `${Math.random() * 90 + 5}%` }
+            }]);
+          }
+        }, [gameState]);
+
+        const handleWordClick = (index) => {
+          if (selectedWordType && gameState === GameState.PLAYING && !lockedWords.has(index)) {
+            setUserSelections(prev => ({ ...prev, [index]: selectedWordType }));
+          }
+        };
+
+        const checkAnswers = () => {
+          const newLocked = new Set(lockedWords);
+          const newMistakes = new Map(mistakeCount);
+          let allCorrect = true;
+
+          sentenceData.words.forEach((w, i) => {
+            if (userSelections[i] === w.type) {
+              newLocked.add(i);
+            } else {
+              allCorrect = false;
+              newMistakes.set(i, (newMistakes.get(i) || 0) + 1);
+            }
+          });
+
+          setLockedWords(newLocked);
+          setMistakeCount(newMistakes);
+          setGameState(allCorrect ? GameState.COMPLETED : GameState.CHECKED);
+        };
+
+        return (
+          <div className="bg-gradient-to-b from-blue-200 to-blue-400 min-h-screen flex flex-col items-center justify-center p-4 font-sans relative overflow-hidden">
+            {gameState === GameState.COMPLETED && <Confetti />}
+            <div className="absolute bottom-0 left-0 w-full h-full pointer-events-none z-10">
+              {flowers.map(f => <Flower key={f.id} style={f.style} color={f.color} />)}
+            </div>
+            
+            <div className="w-full max-w-4xl mx-auto relative z-20">
+              <header className="text-center mb-8">
+                <h1 className="text-4xl font-extrabold text-[#F5F5DC] [text-shadow:_2px_2px_4px_rgb(0_0_0_/_40%)]">Woordsoorten Oefenen</h1>
+                <p className="text-lg text-[#F5F5DC] mt-2 [text-shadow:_1px_1px_2px_rgb(0_0_0_/_40%)]">Klik op een woordsoort en wijs het toe aan het juiste woord in de zin.</p>
+              </header>
+
+              <main className="flex flex-col items-center">
+                {gameState === GameState.LOADING && <p className="text-xl text-white font-bold">Laden...</p>}
+                {gameState === GameState.ERROR && (
+                  <div className="text-center bg-white p-6 rounded-xl shadow-lg">
+                    <p className="text-red-500 mb-4">{error}</p>
+                    <button onClick={fetchSentence} className="bg-blue-500 text-white px-4 py-2 rounded">Opnieuw</button>
+                  </div>
+                )}
+                
+                {(gameState === GameState.PLAYING || gameState === GameState.CHECKED || gameState === GameState.COMPLETED) && sentenceData && (
+                  <>
+                    <div className="flex flex-wrap justify-center items-start gap-4 p-6 bg-white rounded-xl shadow-lg mb-8 w-full">
+                      {sentenceData.words.map((w, i) => (
+                        <Word 
+                          key={i} 
+                          wordData={w} 
+                          userSelection={userSelections[i]} 
+                          onClick={() => handleWordClick(i)}
+                          result={lockedWords.has(i) ? 'correct' : (gameState === GameState.CHECKED ? 'incorrect' : 'unanswered')}
+                          disabled={gameState !== GameState.PLAYING || lockedWords.has(i)}
+                          hintAbbreviation={(gameState === GameState.CHECKED && !lockedWords.has(i) && (mistakeCount.get(i) || 0) >= 2) ? WORD_TYPE_CONFIG[w.type].abbreviation : undefined}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap justify-center gap-3 mb-8">
+                      {Object.entries(WORD_TYPE_CONFIG).map(([type, config]) => (
+                        <LegendItem 
+                          key={type} 
+                          type={type} 
+                          config={config} 
+                          onClick={() => setSelectedWordType(type === selectedWordType ? null : type)}
+                          isSelected={selectedWordType === type}
+                          disabled={gameState !== GameState.PLAYING}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="flex gap-4">
+                      {gameState === GameState.PLAYING && (
+                        <button 
+                          onClick={checkAnswers}
+                          disabled={Object.keys(userSelections).length < sentenceData.words.length}
+                          className="px-6 py-3 bg-green-500 text-white font-bold rounded-lg hover:bg-green-600 disabled:opacity-50"
+                        >Controleer</button>
+                      )}
+                      {gameState === GameState.CHECKED && (
+                        <button onClick={() => setGameState(GameState.PLAYING)} className="px-6 py-3 bg-yellow-500 text-white font-bold rounded-lg hover:bg-yellow-600">Probeer opnieuw</button>
+                      )}
+                      {gameState === GameState.COMPLETED && (
+                        <button onClick={fetchSentence} className="px-8 py-4 bg-purple-600 text-white font-bold text-xl rounded-lg hover:bg-purple-700 animate-pulse shadow-xl">Volgende zin!</button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </main>
+            </div>
+          </div>
+        );
+      };
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
